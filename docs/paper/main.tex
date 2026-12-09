@@ -3,7 +3,7 @@
 \usepackage[margin=0.95in]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
-\usepackage{multirow}
+\usepackage{graphicx}
 \usepackage{hyperref}
 \usepackage{microtype}
 \usepackage{xcolor}
@@ -108,14 +108,14 @@ All experiments run on a single 48\,GB modded NVIDIA RTX~4090 (51.53\,GB usable 
 \subsection{NVMe \texttt{O\_DIRECT} Micro-Benchmark}
 Repacking experts into 4KB-aligned \texttt{experts\_packed\_4k.bin} raises 1-thread NVMe throughput from 2.75--2.83\,GB/s (safetensors \texttt{O\_DIRECT} + NumPy scatter, 3.30--3.40\,ms/expert) to \textbf{4.70--5.20\,GB/s} (1.83--2.02\,ms/expert), and 8-thread throughput from 4.60--4.90\,GB/s to \textbf{6.22--6.26\,GB/s}, passing 32/32 bit-exact checks.
 
-\subsection{Host RAM Scaling (20\,GB / 30\,GB / 40\,GB)}
+\subsection{Host RAM Scaling (20 GB / 30 GB / 40 GB)}
 Table~\ref{tab:ram_scaling} shows the 12-question MATH-500 Lv4--5 sweep (35.0\,GB VRAM expert pool, MTP3). Increasing host L2 from 20\,GB to 30\,GB yields the steepest knee (+18.5\% lossless decode speed, +17.3\,pp L2 miss-capture); 40\,GB adds another +4.0\% lossless (+6.8\% Track~B).
 
 \begin{table}[t]
 \centering
-\small
 \caption{Host RAM scaling on 1$\times$ 48\,GB RTX~4090 (v5.1, 35.0\,GB VRAM pool, MTP3, 12Q MATH-500 Lv4--5).}
 \label{tab:ram_scaling}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
 Host L2 & MaxRSS & Peak VRAM & 32K Prefill & Track A ($\tau=0$) & Track B ($\tau=0.15$) & L2 Capture \\
@@ -124,7 +124,8 @@ Host L2 & MaxRSS & Peak VRAM & 32K Prefill & Track A ($\tau=0$) & Track B ($\tau
 \textbf{30\,GB} & \textbf{35.43\,GiB} & \textbf{47.11\,GB} & \textbf{164.0\,tok/s} & \textbf{18.41\,tok/s (12/12)} & \textbf{22.11\,tok/s (12/12, 2.74\%)} & \textbf{64.5\%} \\
 40\,GB & 46.21\,GiB & 47.11\,GB & 167.9\,tok/s & 19.15\,tok/s (12/12) & 23.62\,tok/s (12/12, 2.18\%) & 68.6\% \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Before vs.\ After and Problem-Solving Accuracy}
@@ -132,9 +133,9 @@ Table~\ref{tab:math30} compares TierMoE at 30\,GB RAM against unmodified vanilla
 
 \begin{table}[t]
 \centering
-\scriptsize
 \caption{Before vs.\ after speed and full problem-solving accuracy (1$\times$ 48\,GB RTX~4090; 30Q MATH-500 Lv4--5 + 120Q hard reference).}
 \label{tab:math30}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 System \& Mode & Quant & RAM (MaxRSS) & VRAM & Accuracy / Score & Trunc & Sustained & Skip \\
@@ -149,7 +150,8 @@ Hybrid-L2 Baseline (\texttt{think}, 30Q) & 2.25\,bpw & 112\,GB (118.9\,GiB) & 46
 \textbf{TierMoE Track A (\texttt{think}, 30Q)} & \textbf{2.25\,bpw} & \textbf{30\,GB (35.2\,GiB)} & \textbf{46.59\,GB} & \textbf{30/30 (100\%, 12/18)} & 1 & \textbf{18.16\,tok/s} & \textbf{0.00\%} \\
 \textbf{TierMoE Track B ($\tau=0.15$, 30Q)} & \textbf{2.25\,bpw} & \textbf{30\,GB (35.3\,GiB)} & \textbf{46.59\,GB} & \textbf{30/30 (100\%, 12/18)} & \textbf{0} & \textbf{21.65\,tok/s} & \textbf{2.71\%} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{MTP Speculative Sweep and Stage-Level Profiling}
@@ -159,9 +161,9 @@ Stage profiling of \texttt{trackA\_mtp6\_dyn} shows offload time dominated by \t
 
 \begin{table}[t]
 \centering
-\small
 \caption{v5.4 MTP speculative sweep (30\,GB RAM, 36.5\,GB VRAM pool, 35.2\,GiB MaxRSS, 48.07\,GB peak VRAM).}
 \label{tab:mtp}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
 Config & $\tau$ & $K$ & Dyn & Score & Sustained & Peak & Accept & Skip & NVMe Read \\
@@ -174,7 +176,8 @@ Config & $\tau$ & $K$ & Dyn & Score & Sustained & Peak & Accept & Skip & NVMe Re
 \textbf{\texttt{trackB\_tau0.15\_mtp6\_dyn}} & \textbf{0.15} & \textbf{6} & \textbf{Yes} & \textbf{6/6} & \textbf{23.64\,tok/s} & \textbf{30.73} & \textbf{72.81\%} & \textbf{2.66\%} & \textbf{532.2\,GB} \\
 \texttt{trackB\_tau0.18\_mtp6\_dyn} & 0.18 & 6 & Yes & 6/6 & 23.82\,tok/s & 28.88 & 73.14\% & 4.15\% & 453.3\,GB \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Long-Context Scaling (4K--1M), KV Attribution, and Live Serving Trace}

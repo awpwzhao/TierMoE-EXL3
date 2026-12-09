@@ -205,6 +205,7 @@ print("【最终回答】", resp.choices[0].message.content)
 
 ## 技术报告与引用
 
+- 英文技术报告（PDF 成品）：[docs/paper/main.pdf](docs/paper/main.pdf)
 - 英文技术报告（Markdown）：[docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)
 - 完整评测与消融数据：[docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 - LaTeX 论文源码（可直接编译 PDF 提交 Zenodo DOI / arXiv）：[docs/paper/main.tex](docs/paper/main.tex)

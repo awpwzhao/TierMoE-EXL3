@@ -241,6 +241,7 @@ TierMoE-EXL3/
 
 ## Technical Report & Citation
 
+- Full English Technical Report (PDF): [docs/paper/main.pdf](docs/paper/main.pdf)
 - Full English Technical Report (Markdown): [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)
 - Full Benchmarks & Accuracy Study: [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 - LaTeX Paper Source (Zenodo / arXiv ready): [docs/paper/main.tex](docs/paper/main.tex)
