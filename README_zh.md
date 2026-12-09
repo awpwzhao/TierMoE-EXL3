@@ -211,11 +211,11 @@ print("【最终回答】", resp.choices[0].message.content)
 - LaTeX 论文源码（可直接编译 PDF 提交 Zenodo DOI / arXiv）：[docs/paper/main.tex](docs/paper/main.tex)
 
 ```bibtex
-@misc{tiermoe_exl3_2026,
+@misc{zhao2026tiermoe,
   title  = {TierMoE-EXL3: Single-GPU 748B MoE Inference under 30 GB Host RAM via Direct-to-Pinned NVMe Storage and Exclusive Victim Caching},
-  author = {awpwzhao},
+  author = {Zhao, Pengwei and Zhang, Yefan and Sun, Shengzhenzhi and Zhao, Weipeng and Chen, Bin and Chen, Zhuo and Li, Yang and Peng, Wenchao and Zhang, Qicheng and Fan, Xiaobin},
   year   = {2026},
-  note   = {Technical Report and Open-Source Release, DOI: <Insert Zenodo DOI>}
+  note   = {Technical Report and Open-Source Release, Tianjin University, https://github.com/awpwzhao/TierMoE-EXL3}
 }
 ```
 

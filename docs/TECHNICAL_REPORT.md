@@ -1,7 +1,12 @@
 # TierMoE-EXL3: Single-GPU 748B Mixture-of-Experts Inference under 30 GB Host RAM via Direct-to-Pinned NVMe Storage and Exclusive Victim Caching
 
 **Technical Report (v1.0)**  
-**Author:** `awpwzhao`  
+**Authors:** Pengwei Zhao$^{a}$, Yefan Zhang$^{a}$, Shengzhenzhi Sun$^{a}$, Weipeng Zhao$^{a}$, Bin Chen$^{a}$, Zhuo Chen$^{a}$, Yang Li$^{a}$, Wenchao Peng$^{a}$, Qicheng Zhang$^{a,b,c,*}$, Xiaobin Fan$^{a,b,c,*}$  
+- $^{a}$ School of Chemical Engineering and Technology, State Key Laboratory of Chemical Engineering, International Joint Laboratory of Low-carbon Chemical Engineering of Ministry of Education, Tianjin University, Tianjin 300072, China  
+- $^{b}$ Zhejiang Institute of Tianjin University, Shaoxing, Zhejiang 312300, China  
+- $^{c}$ Haihe Laboratory of Sustainable Chemical Transformations, Tianjin 300192, China  
+- $^{*}$ Corresponding authors: `zhangqicheng@tju.edu.cn`; `xiaobinfan@tju.edu.cn`
+
 **Code & Reproducibility Artifacts:** `https://github.com/awpwzhao/TierMoE-EXL3`  
 **License:** Apache-2.0
 
@@ -219,3 +224,22 @@ Over 33 consecutive live API requests (`36,390` generated tokens, `0%` skip), th
 ## 8. Conclusion
 
 TierMoE-EXL3 demonstrates that interactive, bit-exact lossless inference on a **748B-parameter MoE model** does not require multi-GPU clusters or hundreds of gigabytes of server DRAM. By combining 4KB-aligned `O_DIRECT` direct-to-pinned NVMe storage, a strictly exclusive Pure-Pinned L2 victim cache, W-LFU + Prefill Scan-Bypass, and MTP6 speculative amortization, a single 48 GB RTX 4090 with `30 GB` host RAM sustains **`19.30 tok/s` losslessly** (`23.64 tok/s` with `2.66%` NVMe-only tail skip), achieves **`30/30` on MATH-500 Lv4–5**, and scales cleanly to **500K context length**.
+
+---
+
+## References
+
+1. N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean. *Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer*. ICLR, 2017.
+2. W. Fedus, B. Zoph, and N. Shazeer. *Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity*. JMLR, 23(120):1–39, 2022.
+3. DeepSeek-AI. *DeepSeek-V3 Technical Report*. arXiv:2412.19437, 2024.
+4. turboderp et al. *ExLlamaV3: Fast Inference Library for Quantized LLMs*. https://github.com/turboderp-org/exllamav3, 2025–2026.
+5. G. Gerganov et al. *llama.cpp: LLM Inference in C/C++*. https://github.com/ggml-org/llama.cpp, 2023–2026.
+6. H. Chen, W. Zhang, et al. *KTransformers: A Flexible Framework for Experiencing Cutting-Edge LLM Inference Optimizations*. https://github.com/kvcache-ai/ktransformers, 2024–2026.
+7. Y. Sheng, L. Zheng, B. Yuan, Z. Li, M. Ryabinin, B. Chen, P. Liang, C. Ré, I. Stoica, and C. Zhang. *FlexGen: High-Throughput Generative Inference of Large Language Models with a Single GPU*. ICML, 2023.
+8. A. Eliseev and D. Mazur. *Fast Inference of Mixture-of-Experts Language Models with Offloading*. arXiv:2312.17238, 2023.
+9. R. Hwang, J. Wei, S. Cao, C. Hwang, X. Tang, T. Cao, and M. Yang. *Pre-gated MoE: An Algorithm-System Co-Design for Fast and Scalable Mixture-of-Expert Inference*. ISCA, 2024.
+10. L. Xue, Y. Fu, Z. Lu, L. Mai, and M. Marina. *MoE-Infinity: Offloading-Efficient MoE Model Serving*. arXiv:2401.14361, 2024.
+11. Y. Leviathan, M. Kalman, and Y. Matias. *Fast Inference from Transformers via Speculative Decoding*. ICML, 2023.
+12. F. Gloeckle, B. Y. Idrissi, B. Rozière, D. Lopez-Paz, and G. Synnaeve. *Better & Faster Large Language Models via Multi-Token Prediction*. ICML, 2024.
+13. D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt. *Measuring Mathematical Problem Solving with the MATH Dataset*. NeurIPS Datasets and Benchmarks, 2021.
+14. Y. Bai, S. Tu, J. Zhang, H. Peng, X. Wang, X. Lv, S. Zheng, J. Xu, L. Hou, Y. Dong, J. Tang, and J. Li. *LongBench v2: Towards Deeper Understanding and Reasoning on Realistic Long-Context Multitasks*. arXiv:2412.15204, 2024.

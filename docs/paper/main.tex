@@ -1,6 +1,6 @@
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[margin=0.95in]{geometry}
+\usepackage[margin=0.88in]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{graphicx}
@@ -18,9 +18,15 @@
 \title{\textbf{TierMoE-EXL3: Single-GPU 748B Mixture-of-Experts Inference under 30\,GB Host RAM via Direct-to-Pinned NVMe Storage and Exclusive Victim Caching}}
 
 \author{
-    \textbf{awpwzhao} \\
-    Independent Systems Researcher \\
-    \texttt{https://github.com/awpwzhao/TierMoE-EXL3}
+    Pengwei Zhao$^{a}$, Yefan Zhang$^{a}$, Shengzhenzhi Sun$^{a}$, Weipeng Zhao$^{a}$, Bin Chen$^{a}$, \\
+    Zhuo Chen$^{a}$, Yang Li$^{a}$, Wenchao Peng$^{a}$, Qicheng Zhang$^{a,b,c,*}$, Xiaobin Fan$^{a,b,c,*}$ \\[6pt]
+    \small $^{a}$ School of Chemical Engineering and Technology, State Key Laboratory of Chemical Engineering, \\
+    \small International Joint Laboratory of Low-carbon Chemical Engineering of Ministry of Education, \\
+    \small Tianjin University, Tianjin 300072, China \\
+    \small $^{b}$ Zhejiang Institute of Tianjin University, Shaoxing, Zhejiang 312300, China \\
+    \small $^{c}$ Haihe Laboratory of Sustainable Chemical Transformations, Tianjin 300192, China \\[4pt]
+    \small $^{*}$ Corresponding authors. E-mail: \texttt{zhangqicheng@tju.edu.cn}; \texttt{xiaobinfan@tju.edu.cn} \\
+    \small Code: \url{https://github.com/awpwzhao/TierMoE-EXL3}
 }
 
 \date{December 2026}
@@ -37,11 +43,11 @@ Evaluated on \textbf{DeepSeek-V4.1-Flash-1017} (748B parameters, EXL3 2.25\,bpw,
 \end{abstract}
 
 \section{Introduction}
-Sparse Mixture-of-Experts (MoE) language models scale total parameter counts to 600B--750B+ while keeping active per-token computation modest. Although active compute fits on a single consumer GPU, total checkpoint storage does not: a complete DeepSeek-V4.1-Flash-1017 EXL3 checkpoint occupies \textbf{313--351\,GB} (110--148\,GiB quantized weights across 40 layers $\times$ 384 routed experts, plus a 202.8\,GB \texttt{ngram\_embedding} table). Standard deployments therefore require \textbf{4$\times$ 48\,GB GPUs (168\,GB VRAM, TP=4) plus 300--350+\,GB host RAM} for full residency (or 256--512\,GB server DRAM for CPU-offload engines). TierMoE-EXL3 reduces GPU requirements by \textbf{75\% (4$\times \to$ 1$\times$)} and host RAM by \textbf{$\sim$10$\times$ (350\,GB $\to$ 35.2\,GiB MaxRSS)} while upgrading to the higher-precision 2.25\,bpw checkpoint.
+Sparse Mixture-of-Experts (MoE) language models~\cite{shazeer2017outrageously,fedus2022switch,deepseek2024v3} scale total parameter counts to 600B--750B+ while keeping active per-token computation modest. Although active compute fits on a single consumer GPU, total checkpoint storage does not: a complete DeepSeek-V4.1-Flash-1017 EXL3 checkpoint~\cite{exllamav3} occupies \textbf{313--351\,GB} (110--148\,GiB quantized weights across 40 layers $\times$ 384 routed experts, plus a 202.8\,GB \texttt{ngram\_embedding} table). Standard deployments therefore require \textbf{4$\times$ 48\,GB GPUs (168\,GB VRAM, TP=4) plus 300--350+\,GB host RAM} for full residency (or 256--512\,GB server DRAM for CPU-offload engines). TierMoE-EXL3 reduces GPU requirements by \textbf{75\% (4$\times \to$ 1$\times$)} and host RAM by \textbf{$\sim$10$\times$ (350\,GB $\to$ 35.2\,GiB MaxRSS)} while upgrading to the higher-precision 2.25\,bpw checkpoint.
 
 Existing local MoE runtimes follow two dominant regimes that break down under tight host RAM budgets (20--40\,GB):
 \begin{itemize}
-    \item \textbf{Full-DRAM / CPU Offload} (e.g., \texttt{llama.cpp}, KTransformers): Achieves interactive speeds by pinning all cold experts in 256--512\,GB of multi-channel server DRAM, which is unavailable on commodity single-GPU workstations.
+    \item \textbf{Full-DRAM / CPU Offload} (e.g., \texttt{llama.cpp}~\cite{llamacpp}, KTransformers~\cite{ktransformers}): Achieves interactive speeds by pinning all cold experts in 256--512\,GB of multi-channel server DRAM, which is unavailable on commodity single-GPU workstations.
     \item \textbf{OS-Managed Disk Offload (\texttt{mmap} / Pageable L2)}: Suffers continuous Linux Page Cache thrashing, hidden pageable-to-pinned CUDA driver double copies, and total working-set eviction during long-context Prefill sweeps.
 \end{itemize}
 
@@ -85,7 +91,7 @@ Host RAM (20--40\,GB) is allocated as contiguous 4KB-aligned \texttt{pin\_memory
 \subsection{W-LFU Replacement, Prefill Scan-Bypass, and MTP Amortization}
 During Decode, VRAM eviction follows Windowed-LFU (W-LFU) to preserve recurrent routing attractors while adapting to topic shifts. During Prefill, long prompts scan nearly all 384 experts uniformly; \textbf{Prefill Scan-Bypass} routes non-resident prefill experts through $2\times 16$ double-buffered GDDR6X ping-pong bounce slots without promoting them into L1 or inserting them into L2, preserving decode hot sets across 500K-token prompts.
 
-With ExLlamaV3's Multi-Token Prediction (MTP) draft head verifying $K$ draft tokens in one forward pass ($\text{bsz}=K+1$), each cold expert loaded from L2 or NVMe amortizes over $1+\alpha K$ accepted tokens ($\alpha \approx 0.72\text{--}0.78$), turning speculative decoding into an effective storage bandwidth multiplier.
+With ExLlamaV3's Multi-Token Prediction (MTP) draft head~\cite{gloeckle2024better,deepseek2024v3} verifying $K$ draft tokens in one forward pass ($\text{bsz}=K+1$), each cold expert loaded from L2 or NVMe amortizes over $1+\alpha K$ accepted tokens ($\alpha \approx 0.72\text{--}0.78$), turning speculative decoding~\cite{leviathan2023fast} into an effective storage bandwidth multiplier.
 
 \subsection{Optional Track-B NVMe-Only Tail Pruning}
 Strictly disabled by default ($\tau=0.0$, bit-exact lossless), Track~B skips routed assignment $(l, i, e)$ with normalized router weight $w_{i,e}$ \emph{if and only if}:
@@ -129,7 +135,7 @@ Host L2 & MaxRSS & Peak VRAM & 32K Prefill & Track A ($\tau=0$) & Track B ($\tau
 \end{table}
 
 \subsection{Before vs.\ After and Problem-Solving Accuracy}
-Table~\ref{tab:math30} compares TierMoE at 30\,GB RAM against unmodified vanilla ExLlamaV3 (4.58--6.29\,tok/s NoMTP, 5.62--7.44\,tok/s MTP3 on 1.68\,bpw), an early lossless VRAM-LRU baseline evaluated on a 120-question hard benchmark (83/120 = 69.2\%: MMLU-Pro 40/60, MATH-500 21/30, HumanEval 22/30, PPL 2.4326, 100.0\% top-1 agreement at 6.33\,tok/s), and large-RAM Hybrid-L2 baselines across all 30 competition math problems (12 Lv4 + 18 Lv5, \texttt{chat} max 4096 vs.\ \texttt{think} max 6144). Even on the 34\% larger 2.25\,bpw checkpoint, TierMoE Track~A runs \textbf{2.6$\times$--3.4$\times$ faster} than unmodified vanilla ExLlamaV3, cuts MaxRSS by \textbf{3.37$\times$} (35.24 vs.\ 118.87\,GiB) while running \textbf{+20.0\% faster} losslessly than the 112\,GB Hybrid-L2 baseline (18.16 vs.\ 15.14\,tok/s), and achieves 30/30 on MATH-500 Lv4--5 plus 16/16 (100.0\%) on 4K multi-hop CoT reasoning. Track~B ($\tau=0.15$) reaches 21.65\,tok/s (23.64\,tok/s with MTP6) with 30/30 and 0 truncations.
+Table~\ref{tab:math30} compares TierMoE at 30\,GB RAM against unmodified vanilla ExLlamaV3 (4.58--6.29\,tok/s NoMTP, 5.62--7.44\,tok/s MTP3 on 1.68\,bpw), an early lossless VRAM-LRU baseline evaluated on a 120-question hard benchmark (83/120 = 69.2\%: MMLU-Pro 40/60, MATH-500~\cite{hendrycks2021measuring} 21/30, HumanEval 22/30, PPL 2.4326, 100.0\% top-1 agreement at 6.33\,tok/s), and large-RAM Hybrid-L2 baselines across all 30 competition math problems (12 Lv4 + 18 Lv5, \texttt{chat} max 4096 vs.\ \texttt{think} max 6144). Even on the 34\% larger 2.25\,bpw checkpoint, TierMoE Track~A runs \textbf{2.6$\times$--3.4$\times$ faster} than unmodified vanilla ExLlamaV3, cuts MaxRSS by \textbf{3.37$\times$} (35.24 vs.\ 118.87\,GiB) while running \textbf{+20.0\% faster} losslessly than the 112\,GB Hybrid-L2 baseline (18.16 vs.\ 15.14\,tok/s), and achieves 30/30 on MATH-500 Lv4--5 plus 16/16 (100.0\%) on 4K multi-hop CoT reasoning. Track~B ($\tau=0.15$) reaches 21.65\,tok/s (23.64\,tok/s with MTP6) with 30/30 and 0 truncations.
 
 \begin{table}[t]
 \centering
@@ -183,7 +189,7 @@ Config & $\tau$ & $K$ & Dyn & Score & Sustained & Peak & Accept & Skip & NVMe Re
 \subsection{Long-Context Scaling (4K--1M), KV Attribution, and Live Serving Trace}
 Under strictly lossless 2.25\,bpw (30\,GB RAM, Q4 KV, Prefill Scan-Bypass), Prefill scales from 110.3\,tok/s (4K, 16/16 multi-hop CoT) to 146.1\,tok/s (8K), 164.0\,tok/s (32K; 167.9\,tok/s at 40\,GB RAM), and \textbf{126.0\,tok/s at 500,039 tokens} (\textbf{3.5$\times$ faster} than the 36.0\,tok/s, 92.8\,GiB pre-Scan-Bypass baseline) with 11.67\,tok/s Decode (17.02\,tok/s under Track~B $\tau=0.15$) within 46.00\,GB VRAM and 35.82\,GiB MaxRSS, cleanly streaming 20.18\,TB of expert weights while matching the baseline's 9/16 (56.2\%) multi-hop score.
 
-Across extreme single-GPU 1.68\,bpw evaluations up to \textbf{1,000,000 (1M) tokens}: (i) multi-needle exact retrieval achieves \textbf{3/3 (100.0\%)} across all depths at 100K, 250K, 500K, and 1M tokens (290.2\,tok/s prefill, 24.30\,tok/s decode, 49.43\,GB VRAM, 7.17\,GiB MaxRSS at 1M); (ii) controlled 500K attribution confirms \textbf{Q4 KV equals FP16 KV identically} (both 7/16 = 43.8\% under \texttt{fast+CoT}), whereas aggressive 16\% cold skipping loses 12.5\,pp vs.\ 0\% skip (7/16 vs.\ 9/16); (iii) 1M multi-hop CoT retains 7/16 (43.8\%, 49.44\,GB VRAM); and (iv) real-world LongBench~v2 (68.6K--174.6K tokens, 8 documents) scores 3/8 (37.5\%) at 140.1\,tok/s average prefill. In a live 33-request OpenAI API trace (40\,GB RAM, 128K Q4 KV, 36,390 generated tokens, 0\% skip), the server sustains \textbf{16.12--17.41\,tok/s} during 13K-prompt $\times$ 8K-output generations (6.53--7.28\,s TTFT with KV prefix reuse) and \textbf{18.50--26.71\,tok/s} (34.89\,tok/s peak) on short-context queries at 88.81\% VRAM hit rate and $\sim$97\% combined VRAM+L2 hit rate.
+Across extreme single-GPU 1.68\,bpw evaluations up to \textbf{1,000,000 (1M) tokens}: (i) multi-needle exact retrieval achieves \textbf{3/3 (100.0\%)} across all depths at 100K, 250K, 500K, and 1M tokens (290.2\,tok/s prefill, 24.30\,tok/s decode, 49.43\,GB VRAM, 7.17\,GiB MaxRSS at 1M); (ii) controlled 500K attribution confirms \textbf{Q4 KV equals FP16 KV identically} (both 7/16 = 43.8\% under \texttt{fast+CoT}), whereas aggressive 16\% cold skipping loses 12.5\,pp vs.\ 0\% skip (7/16 vs.\ 9/16); (iii) 1M multi-hop CoT retains 7/16 (43.8\%, 49.44\,GB VRAM); and (iv) real-world LongBench~v2~\cite{bai2024longbenchv2} (68.6K--174.6K tokens, 8 documents) scores 3/8 (37.5\%) at 140.1\,tok/s average prefill. In a live 33-request OpenAI API trace (40\,GB RAM, 128K Q4 KV, 36,390 generated tokens, 0\% skip), the server sustains \textbf{16.12--17.41\,tok/s} during 13K-prompt $\times$ 8K-output generations (6.53--7.28\,s TTFT with KV prefix reuse) and \textbf{18.50--26.71\,tok/s} (34.89\,tok/s peak) on short-context queries at 88.81\% VRAM hit rate and $\sim$97\% combined VRAM+L2 hit rate.
 
 \section{Negative Results and Engineering Lessons}
 \begin{itemize}
@@ -192,10 +198,93 @@ Across extreme single-GPU 1.68\,bpw evaluations up to \textbf{1,000,000 (1M) tok
     \item \textbf{Pageable L2 Double-Copy Overhead:} A 112\,GB pageable+pinned L2 baseline runs slower (15.14\,tok/s) than 30\,GB Pure-Pinned Exclusive L2 (18.16--19.30\,tok/s) because zero-copy DMA determinism dominates raw pageable capacity.
 \end{itemize}
 
+\section{Related Work}
+\paragraph{Quantized Local MoE Inference.}
+ExLlamaV3~\cite{exllamav3} provides high-throughput EXL3 trellis quantization kernels and native MTP speculative decoding~\cite{gloeckle2024better,leviathan2023fast}, upon which TierMoE-EXL3 constructs its three-tier expert scheduler. CPU-hybrid engines such as \texttt{llama.cpp}~\cite{llamacpp} and KTransformers~\cite{ktransformers} execute cold experts on multi-core server CPUs (AMX/AVX-512) backed by 256--512\,GB of host DRAM, whereas TierMoE-EXL3 targets GPU-only execution under 20--40\,GB of host RAM backed by \texttt{O\_DIRECT} NVMe storage.
+
+\paragraph{MoE Offloading and Hierarchical Caching.}
+FlexGen~\cite{sheng2023flexgen} pioneered three-tier GPU--CPU--disk offloading for high-throughput batch inference of dense models. For sparse MoE models, Mixtral-Offloading~\cite{eliseev2023fast}, Pre-gated MoE~\cite{hwang2024pregated}, and MoE-Infinity~\cite{xue2024moeinfinity} investigate LRU/LFU expert caching and cross-layer prefetching primarily between GPU VRAM and abundant host DRAM. TierMoE-EXL3 extends these ideas to the severely RAM-constrained three-tier VRAM--RAM--NVMe regime at 748B scale, introducing 4KB-aligned direct-to-pinned NVMe packing, strictly exclusive victim caching ($\text{VRAM} \cap \text{L2} = \emptyset$), Prefill Scan-Bypass, and an empirical diagnosis of why blind NVMe lookahead degrades throughput.
+
 \section{Limitations and Future Work}
 Our headline 19--24\,tok/s throughput assumes $\sim$35.5--36.5\,GB of VRAM for the expert hot pool (48\,GB GPU) and single-stream serving ($\text{batch\_size}=1$). On 24\,GB GPUs, fewer VRAM slots shift more traffic to L2/NVMe; adaptive per-layer slot allocation and multi-tenant continuous batching with cross-request expert coalescing remain key directions for future work, alongside \texttt{io\_uring} and GPUDirect Storage integration.
 
 \section{Conclusion}
 TierMoE-EXL3 demonstrates that interactive, strictly lossless inference on a 748B MoE model is practical on a single 48\,GB GPU with just 30\,GB of host RAM. Through 4KB-aligned \texttt{O\_DIRECT} direct-to-pinned NVMe storage, Pure-Pinned Exclusive Victim Caching, W-LFU with Prefill Scan-Bypass, and MTP6 speculative amortization, TierMoE-EXL3 achieves 19.30\,tok/s lossless (23.64\,tok/s with 2.66\% NVMe-only tail skip), 30/30 on MATH-500 Lv4--5, and 126.0\,tok/s lossless Prefill at 500K context.
+
+\begin{thebibliography}{14}
+\small
+\setlength{\itemsep}{2pt}
+
+\bibitem{shazeer2017outrageously}
+N.~Shazeer, A.~Mirhoseini, K.~Maziarz, A.~Davis, Q.~Le, G.~Hinton, and J.~Dean.
+\newblock Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2017.
+
+\bibitem{fedus2022switch}
+W.~Fedus, B.~Zoph, and N.~Shazeer.
+\newblock Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity.
+\newblock \emph{Journal of Machine Learning Research (JMLR)}, 23(120):1--39, 2022.
+
+\bibitem{deepseek2024v3}
+DeepSeek-AI.
+\newblock DeepSeek-V3 technical report.
+\newblock \emph{arXiv preprint arXiv:2412.19437}, 2024.
+
+\bibitem{exllamav3}
+turboderp et~al.
+\newblock ExLlamaV3: Fast inference library for quantized LLMs.
+\newblock \url{https://github.com/turboderp-org/exllamav3}, 2025--2026.
+
+\bibitem{llamacpp}
+G.~Gerganov et~al.
+\newblock \texttt{llama.cpp}: LLM inference in C/C++.
+\newblock \url{https://github.com/ggml-org/llama.cpp}, 2023--2026.
+
+\bibitem{ktransformers}
+H.~Chen, W.~Zhang, et~al.
+\newblock KTransformers: A flexible framework for experiencing cutting-edge LLM inference optimizations.
+\newblock \url{https://github.com/kvcache-ai/ktransformers}, 2024--2026.
+
+\bibitem{sheng2023flexgen}
+Y.~Sheng, L.~Zheng, B.~Yuan, Z.~Li, M.~Ryabinin, B.~Chen, P.~Liang, C.~R{\'e}, I.~Stoica, and C.~Zhang.
+\newblock FlexGen: High-throughput generative inference of large language models with a single GPU.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2023.
+
+\bibitem{eliseev2023fast}
+A.~Eliseev and D.~Mazur.
+\newblock Fast inference of mixture-of-experts language models with offloading.
+\newblock \emph{arXiv preprint arXiv:2312.17238}, 2023.
+
+\bibitem{hwang2024pregated}
+R.~Hwang, J.~Wei, S.~Cao, C.~Hwang, X.~Tang, T.~Cao, and M.~Yang.
+\newblock Pre-gated MoE: An algorithm-system co-design for fast and scalable mixture-of-expert inference.
+\newblock In \emph{International Symposium on Computer Architecture (ISCA)}, 2024.
+
+\bibitem{xue2024moeinfinity}
+L.~Xue, Y.~Fu, Z.~Lu, L.~Mai, and M.~Marina.
+\newblock MoE-Infinity: Offloading-efficient MoE model serving.
+\newblock \emph{arXiv preprint arXiv:2401.14361}, 2024.
+
+\bibitem{leviathan2023fast}
+Y.~Leviathan, M.~Kalman, and Y.~Matias.
+\newblock Fast inference from transformers via speculative decoding.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2023.
+
+\bibitem{gloeckle2024better}
+F.~Gloeckle, B.~Y.~Idrissi, B.~Rozi{\`e}re, D.~Lopez-Paz, and G.~Synnaeve.
+\newblock Better \& faster large language models via multi-token prediction.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2024.
+
+\bibitem{hendrycks2021measuring}
+D.~Hendrycks, C.~Burns, S.~Kadavath, A.~Arora, S.~Basart, E.~Tang, D.~Song, and J.~Steinhardt.
+\newblock Measuring mathematical problem solving with the MATH dataset.
+\newblock In \emph{NeurIPS Datasets and Benchmarks Track}, 2021.
+
+\bibitem{bai2024longbenchv2}
+Y.~Bai, S.~Tu, J.~Zhang, H.~Peng, X.~Wang, X.~Lv, S.~Zheng, J.~Xu, L.~Hou, Y.~Dong, J.~Tang, and J.~Li.
+\newblock LongBench v2: Towards deeper understanding and reasoning on realistic long-context multitasks.
+\newblock \emph{arXiv preprint arXiv:2412.15204}, 2024.
+
+\end{thebibliography}
 
 \end{document}
