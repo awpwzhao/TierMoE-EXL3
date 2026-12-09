@@ -1,0 +1,458 @@
+{
+  "hardware": {
+    "gpu": "1x NVIDIA RTX 4090 (48 GB modded VRAM, 51.53 GB usable, PCIe 4.0 x16)",
+    "host_ram_budgets_gb": [
+      20.0,
+      30.0,
+      40.0
+    ],
+    "storage": "Local PCIe NVMe SSD (4KB-aligned experts_packed_4k.bin, Linux O_DIRECT preadv)",
+    "model": "DeepSeek-V4.1-Flash-1017 EXL3 2.25bpw (748B total params, 148 GiB shards, 136 GiB / 145.93 GB packed MoE weights, 40 layers x 384 experts = 15,360 experts, avg 9.50 MB/expert)"
+  },
+  "odirect_packer_microbench": {
+    "safetensors_odirect_scatter_1t_gb_s": [
+      2.75,
+      2.83
+    ],
+    "safetensors_odirect_scatter_8t_gb_s": [
+      4.6,
+      4.9
+    ],
+    "packed_4k_direct_to_pinned_1t_gb_s": [
+      4.7,
+      5.2
+    ],
+    "packed_4k_direct_to_pinned_8t_gb_s": [
+      6.22,
+      6.26
+    ],
+    "bit_exact_verification": "32/32 PASS"
+  },
+  "host_ram_scaling_v51_12q_math": [
+    {
+      "ram_budget_gb": 20.0,
+      "maxrss_gib": 25.43,
+      "vram_peak_gb": 47.13,
+      "trackA_lossless_tps": 15.54,
+      "trackA_acc": "12/12",
+      "trackB_tau015_tps": 20.56,
+      "trackB_acc": "12/12",
+      "trackB_skip_pct": 3.17,
+      "prefill_32k_tps": 162.3,
+      "l2_miss_capture_lossless_pct": 47.2
+    },
+    {
+      "ram_budget_gb": 30.0,
+      "maxrss_gib": 35.43,
+      "vram_peak_gb": 47.11,
+      "trackA_lossless_tps": 18.41,
+      "trackA_acc": "12/12",
+      "trackB_tau015_tps": 22.11,
+      "trackB_acc": "12/12",
+      "trackB_skip_pct": 2.74,
+      "prefill_32k_tps": 164.0,
+      "l2_miss_capture_lossless_pct": 64.5
+    },
+    {
+      "ram_budget_gb": 40.0,
+      "maxrss_gib": 46.21,
+      "vram_peak_gb": 47.11,
+      "trackA_lossless_tps": 19.15,
+      "trackA_acc": "12/12",
+      "trackB_tau015_tps": 23.62,
+      "trackB_acc": "12/12",
+      "trackB_skip_pct": 2.18,
+      "prefill_32k_tps": 167.9,
+      "l2_miss_capture_lossless_pct": 68.6
+    }
+  ],
+  "mtp_speculative_sweep_v54_30g": [
+    {
+      "name": "trackA_mtp3",
+      "tau": 0.0,
+      "draft_tokens": 3,
+      "dynamic_draft": false,
+      "score": "6/6",
+      "sustained_tps": 18.18,
+      "peak_tps": 21.65,
+      "mtp_accept_pct": 77.79,
+      "vram_hit_pct": 89.3,
+      "skip_pct": 0.0,
+      "nvme_gb": 691.5,
+      "peak_vram_gb": 48.05,
+      "maxrss_gib": 35.1,
+      "stage_prof_sec": {
+        "sel_sync": 0.501,
+        "fetch": 104.132,
+        "dma": 6.992,
+        "cold_exec": 10.908,
+        "promote": 28.745
+      }
+    },
+    {
+      "name": "trackA_mtp4",
+      "tau": 0.0,
+      "draft_tokens": 4,
+      "dynamic_draft": false,
+      "score": "6/6",
+      "sustained_tps": 19.07,
+      "peak_tps": 25.57,
+      "mtp_accept_pct": 76.19,
+      "vram_hit_pct": 89.38,
+      "skip_pct": 0.0,
+      "nvme_gb": 717.0,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.11,
+      "stage_prof_sec": {
+        "sel_sync": 0.497,
+        "fetch": 108.487,
+        "dma": 7.012,
+        "cold_exec": 11.455,
+        "promote": 29.626
+      }
+    },
+    {
+      "name": "trackA_mtp6",
+      "tau": 0.0,
+      "draft_tokens": 6,
+      "dynamic_draft": false,
+      "score": "6/6",
+      "sustained_tps": 19.05,
+      "peak_tps": 25.68,
+      "mtp_accept_pct": 73.97,
+      "vram_hit_pct": 89.37,
+      "skip_pct": 0.0,
+      "nvme_gb": 718.6,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.19,
+      "stage_prof_sec": {
+        "sel_sync": 0.456,
+        "fetch": 108.78,
+        "dma": 6.706,
+        "cold_exec": 11.165,
+        "promote": 28.345
+      }
+    },
+    {
+      "name": "trackA_mtp6_dyn",
+      "tau": 0.0,
+      "draft_tokens": 6,
+      "dynamic_draft": true,
+      "score": "6/6",
+      "sustained_tps": 19.3,
+      "peak_tps": 24.11,
+      "mtp_accept_pct": 72.13,
+      "vram_hit_pct": 90.11,
+      "skip_pct": 0.0,
+      "nvme_gb": 853.3,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.22,
+      "stage_prof_sec": {
+        "sel_sync": 0.61,
+        "fetch": 134.345,
+        "dma": 9.073,
+        "cold_exec": 14.664,
+        "promote": 38.022
+      }
+    },
+    {
+      "name": "trackB_tau0.15_mtp3",
+      "tau": 0.15,
+      "draft_tokens": 3,
+      "dynamic_draft": false,
+      "score": "6/6",
+      "sustained_tps": 21.74,
+      "peak_tps": 26.21,
+      "mtp_accept_pct": 74.86,
+      "vram_hit_pct": 88.87,
+      "skip_pct": 2.57,
+      "nvme_gb": 548.2,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.23,
+      "stage_prof_sec": {
+        "sel_sync": 0.635,
+        "fetch": 77.21,
+        "dma": 7.165,
+        "cold_exec": 10.595,
+        "promote": 28.259
+      }
+    },
+    {
+      "name": "trackB_tau0.15_mtp6_dyn",
+      "tau": 0.15,
+      "draft_tokens": 6,
+      "dynamic_draft": true,
+      "score": "6/6",
+      "sustained_tps": 23.64,
+      "peak_tps": 30.73,
+      "mtp_accept_pct": 72.81,
+      "vram_hit_pct": 89.22,
+      "skip_pct": 2.66,
+      "nvme_gb": 532.2,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.22,
+      "stage_prof_sec": {
+        "sel_sync": 0.52,
+        "fetch": 73.083,
+        "dma": 6.11,
+        "cold_exec": 9.578,
+        "promote": 24.544
+      }
+    },
+    {
+      "name": "trackB_tau0.18_mtp6_dyn",
+      "tau": 0.18,
+      "draft_tokens": 6,
+      "dynamic_draft": true,
+      "score": "6/6",
+      "sustained_tps": 23.82,
+      "peak_tps": 28.88,
+      "mtp_accept_pct": 73.14,
+      "vram_hit_pct": 87.52,
+      "skip_pct": 4.15,
+      "nvme_gb": 453.3,
+      "peak_vram_gb": 48.07,
+      "maxrss_gib": 35.23,
+      "stage_prof_sec": {
+        "sel_sync": 0.388,
+        "fetch": 59.197,
+        "dma": 4.507,
+        "cold_exec": 7.19,
+        "promote": 18.271
+      }
+    }
+  ],
+  "math500_lv4_lv5_full30q": [
+    {
+      "system": "1.68bpw Hybrid-L2 Baseline (86 GB RAM)",
+      "bpw": 1.68,
+      "ram_budget_gb": 86.0,
+      "maxrss_gib": 92.63,
+      "peak_vram_gb": 47.46,
+      "score": "27/30",
+      "acc_pct": 90.0,
+      "lv4": "12/12",
+      "lv5": "15/18",
+      "truncated": 3,
+      "sustained_tps": 19.85,
+      "skip_pct": 0.0
+    },
+    {
+      "system": "2.25bpw Hybrid-L2 Baseline (112 GB RAM)",
+      "bpw": 2.25,
+      "ram_budget_gb": 112.0,
+      "maxrss_gib": 118.87,
+      "peak_vram_gb": 46.42,
+      "score": "28/30",
+      "acc_pct": 93.33,
+      "lv4": "12/12",
+      "lv5": "16/18",
+      "truncated": 1,
+      "sustained_tps": 15.14,
+      "skip_pct": 0.0
+    },
+    {
+      "system": "TierMoE v5.3/v5.4 Track A Lossless (30 GB RAM)",
+      "bpw": 2.25,
+      "ram_budget_gb": 30.0,
+      "maxrss_gib": 35.24,
+      "peak_vram_gb": 46.59,
+      "score": "30/30",
+      "acc_pct": 100.0,
+      "lv4": "12/12",
+      "lv5": "18/18",
+      "truncated": 1,
+      "sustained_tps": 18.16,
+      "peak_tps": 28.0,
+      "skip_pct": 0.0
+    },
+    {
+      "system": "TierMoE v5.3/v5.4 Track B tau=0.15 (30 GB RAM)",
+      "bpw": 2.25,
+      "ram_budget_gb": 30.0,
+      "maxrss_gib": 35.26,
+      "peak_vram_gb": 46.59,
+      "score": "30/30",
+      "acc_pct": 100.0,
+      "lv4": "12/12",
+      "lv5": "18/18",
+      "truncated": 0,
+      "sustained_tps": 21.65,
+      "peak_tps": 28.7,
+      "skip_pct": 2.71
+    }
+  ],
+  "long_context_500k_30g_lossless": {
+    "input_tokens": 500039,
+    "generated_tokens": 994,
+    "prefill_tps": 126.0,
+    "decode_tps": 11.67,
+    "peak_vram_gb": 46.0,
+    "maxrss_gib": 35.82,
+    "dma_tb_streamed": 20.18,
+    "skip_pct": 0.0,
+    "multi_hop_score": "9/16"
+  },
+  "negative_results": [
+    {
+      "experiment": "Blind Layer L->L+1 Lookahead Prefetch (30 GB RAM)",
+      "baseline_tps": 10.47,
+      "variant_tps": 8.0,
+      "delta_pct": -23.6,
+      "root_cause": "Cross-layer cold-miss recall is only 52.8-59.0%; speculative NVMe reads saturate queue depth and starve demand fetches."
+    },
+    {
+      "experiment": "VRAM Over-Allocation (38.0 GB expert pool -> 49.64 GB peak) + Pure LRU",
+      "baseline_tps": 19.3,
+      "variant_tps": 7.68,
+      "delta_pct": -60.2,
+      "root_cause": "PyTorch CUDA caching allocator defragmentation stalls near physical VRAM ceiling + ~1% cache hit loss from dropping frequency awareness."
+    }
+  ],
+  "unmodified_vanilla_exllamav3_baseline": {
+    "quant": "1.68bpw",
+    "nomtp_decode_tps": [
+      4.58,
+      6.29
+    ],
+    "mtp3_decode_tps": [
+      5.62,
+      7.44
+    ],
+    "early_lossless_vram_lru_120q_decode_tps": 6.33,
+    "early_500k_exact_prefill_tps": 36.0,
+    "early_500k_exact_rss_gib": 92.75,
+    "early_500k_exact_multihop_score": "9/16"
+  },
+  "broad_reasoning_accuracy": {
+    "4k_multihop_cot_16q_tiermoe_2.25bpw_lossless": "16/16 (100.0%)",
+    "500k_multihop_cot_16q_tiermoe_2.25bpw_30g_lossless": "9/16 (56.2%)",
+    "120q_hard_bench_1.68bpw_lossless": {
+      "overall": "83/120 (69.2%)",
+      "mmlu_pro": "40/60 (66.7%)",
+      "math500": "21/30 (70.0%)",
+      "humaneval": "22/30 (73.3%)",
+      "ppl": 2.4326,
+      "top1_agree_pct": 100.0
+    },
+    "math500_30q_chat_baselines": {
+      "1.68bpw_86g_chat": {
+        "score": "26/30 (86.7%)",
+        "lv4": "12/12",
+        "lv5": "14/18",
+        "trunc": 4,
+        "decode_tps": 22.27
+      },
+      "2.25bpw_112g_chat": {
+        "score": "26/30 (86.7%)",
+        "lv4": "11/12",
+        "lv5": "15/18",
+        "trunc": 2,
+        "decode_tps": 14.82
+      }
+    }
+  },
+  "conventional_multi_gpu_deployment": {
+    "total_checkpoint_gb_with_ngram": [
+      313,
+      351
+    ],
+    "ngram_embedding_gb": 202.8,
+    "standard_tp4_gpus": "4x 48 GB RTX 4090 (168 GB VRAM allocated, gpu_split=[42,42,42,42])",
+    "standard_full_residency_ram_gb": "300-350+ GB",
+    "tiermoe_reduction": "75% fewer GPUs (4x -> 1x) and ~10x less RAM (350 GB -> 35.2 GiB MaxRSS)"
+  },
+  "long_context_4k_to_1m": {
+    "tiermoe_2.25bpw_30g_lossless": [
+      {
+        "len": 4135,
+        "prefill_tps": 110.3,
+        "decode_tps": 15.27,
+        "vram_gb": 46.93,
+        "rss_gib": 35.2,
+        "multihop_cot": "16/16 (100.0%)"
+      },
+      {
+        "len": 8231,
+        "prefill_tps": 146.1,
+        "decode_tps": 15.91,
+        "vram_gb": 47.08,
+        "rss_gib": 35.29
+      },
+      {
+        "len": 32807,
+        "prefill_tps": 164.0,
+        "decode_tps": 16.87,
+        "vram_gb": 47.11,
+        "rss_gib": 35.42
+      },
+      {
+        "len": 500039,
+        "prefill_tps": 126.0,
+        "decode_tps": 11.67,
+        "vram_gb": 46.0,
+        "rss_gib": 35.82,
+        "multihop_cot": "9/16 (56.2%)",
+        "trackB_tau015_decode_tps": 17.02,
+        "trackB_multihop": "8/16 (50.0%)"
+      }
+    ],
+    "multi_needle_exact_1.68bpw": [
+      {
+        "len": 100000,
+        "exact": "3/3 (100.0%)",
+        "prefill_tps": 308.3,
+        "decode_tps": 18.96,
+        "vram_gb": 46.65,
+        "rss_gib": 4.71
+      },
+      {
+        "len": 250000,
+        "exact": "3/3 (100.0%)",
+        "prefill_tps": 309.6,
+        "decode_tps": 12.54,
+        "vram_gb": 47.09,
+        "rss_gib": 5.13
+      },
+      {
+        "len": 500000,
+        "exact": "3/3 (100.0%)",
+        "prefill_tps": 299.6,
+        "decode_tps": 27.22,
+        "vram_gb": 47.87,
+        "rss_gib": 6.21
+      },
+      {
+        "len": 1000000,
+        "exact": "3/3 (100.0%)",
+        "prefill_tps": 290.2,
+        "decode_tps": 24.3,
+        "vram_gb": 49.43,
+        "rss_gib": 7.17
+      }
+    ],
+    "kv_attribution_500k": {
+      "q4_kv_fast_cot": "7/16 (43.8%)",
+      "fp16_kv_fast_cot": "7/16 (43.8%)",
+      "lossless_0skip_cot": "9/16 (56.2%)"
+    },
+    "multihop_cot_1m_q4kv": {
+      "len": 1000000,
+      "score": "7/16 (43.8%)",
+      "prefill_tps": 279.3,
+      "decode_tps": 33.28,
+      "vram_gb": 49.44,
+      "rss_gib": 45.97
+    },
+    "longbench_v2_8q": {
+      "len_range": [
+        68590,
+        174560
+      ],
+      "score": "3/8 (37.5%)",
+      "avg_prefill_tps": 140.1,
+      "vram_gb": 47.38,
+      "rss_gib": 15.28
+    }
+  }
+}

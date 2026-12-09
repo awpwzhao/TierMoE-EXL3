@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Model checkpoints & packed binaries
+*.safetensors
+*.bin
+*.bin.tmp
+*.gguf
+*.pt
+*.pth
+models/
+
+# Logs & local artifacts
+logs/
+*.log
+*.out
+*.err
+.DS_Store
+Thumbs.db
+
+# LaTeX build artifacts
+docs/paper/*.aux
+docs/paper/*.bbl
+docs/paper/*.blg
+docs/paper/*.log
+docs/paper/*.out
+docs/paper/*.toc
+docs/paper/*.fls
+docs/paper/*.fdb_latexmk
+docs/paper/*.synctex.gz

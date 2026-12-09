@@ -1,0 +1,198 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black
+}
+
+\title{\textbf{TierMoE-EXL3: Single-GPU 748B Mixture-of-Experts Inference under 30\,GB Host RAM via Direct-to-Pinned NVMe Storage and Exclusive Victim Caching}}
+
+\author{
+    \textbf{awpwzhao} \\
+    Independent Systems Researcher \\
+    \texttt{https://github.com/awpwzhao/TierMoE-EXL3}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Serving frontier-scale sparse Mixture-of-Experts (MoE) language models (600B--750B+ parameters) locally typically requires either multi-GPU clusters or dual-socket servers with 256--512\,GB of host DRAM to hold offloaded experts in memory. Under tight workstation host RAM budgets (20--40\,GB), conventional SSD offloading via \texttt{mmap} or pageable host caches collapses due to OS Page Cache thrashing, pageable-to-pinned double copies, and synchronous storage tail latency.
+
+We present \textbf{TierMoE-EXL3}, a single-GPU three-tier MoE inference and serving engine built on ExLlamaV3 that orchestrates \textbf{GDDR6X VRAM (L1)}, a \textbf{Pure-Pinned Exclusive Victim-Cache host RAM pool (L2)}, and a \textbf{4KB-aligned \texttt{O\_DIRECT} NVMe binary store (L3)}. TierMoE-EXL3 introduces five coupled mechanisms: (1) offline 4KB-aligned expert slab packing enabling single-\texttt{preadv} \texttt{O\_DIRECT} reads straight into CUDA page-locked staging memory (6.26\,GB/s 8-thread, zero OS Page Cache, zero extra CPU copy); (2) a strictly exclusive L2 victim-cache invariant ($\text{VRAM} \cap \text{L2} = \emptyset$) updated asynchronously over a dedicated \texttt{demote\_stream}; (3) Windowed-LFU (W-LFU) VRAM replacement with \textbf{Prefill Scan-Bypass}; (4) Multi-Token Prediction (MTP) speculative decoding as a storage I/O bandwidth multiplier; and (5) an opt-in \textbf{NVMe-only tail pruning} mode (Track~B, disabled by default).
+
+Evaluated on \textbf{DeepSeek-V4.1-Flash-1017} (748B parameters, EXL3 2.25\,bpw, 148\,GiB on disk) on a single 48\,GB RTX~4090 with a 30\,GB host RAM budget (35.2\,GiB MaxRSS), TierMoE-EXL3 achieves \textbf{2.6$\times$--3.4$\times$ faster strictly lossless decode} (3.2$\times$--4.2$\times$ under Track~B) than unmodified vanilla ExLlamaV3 on the same GPU (4.58--7.44\,tok/s even on the smaller 1.68\,bpw checkpoint). Specifically, TierMoE-EXL3 sustains \textbf{19.30\,tok/s} strictly bit-exact losslessly (25.68\,tok/s peak), scores \textbf{30/30 (100.0\%)} on full 30-question MATH-500 Lv4--5 and \textbf{16/16 (100.0\%)} on 4K multi-hop CoT reasoning---using \textbf{3.37$\times$ less host RAM} while running \textbf{20\% faster} than a 112\,GB pageable-L2 baseline (15.14\,tok/s, 28/30). With opt-in NVMe-only tail pruning ($\tau=0.15$, skipping 2.66\% of total assignments), throughput reaches \textbf{23.64\,tok/s} sustained (\textbf{30.73\,tok/s} peak) with 30/30 accuracy (0 truncations) and 37.6\% lower NVMe read volume. At 500,039 input tokens, lossless Prefill sustains \textbf{126.0\,tok/s} (\textbf{3.5$\times$ faster} than the 36.0\,tok/s 92.8\,GiB baseline, with identical 9/16 multi-hop accuracy) within 46.0\,GB VRAM and 35.8\,GiB MaxRSS. We further analyze critical negative results, including why blind cross-layer lookahead degrades decode by $-23.6\%$ and why VRAM over-allocation induces a $-60.2\%$ allocator-fragmentation collapse.
+\end{abstract}
+
+\section{Introduction}
+Sparse Mixture-of-Experts (MoE) language models scale total parameter counts to 600B--750B+ while keeping active per-token computation modest. Although active compute fits on a single consumer GPU, total checkpoint storage does not: a complete DeepSeek-V4.1-Flash-1017 EXL3 checkpoint occupies \textbf{313--351\,GB} (110--148\,GiB quantized weights across 40 layers $\times$ 384 routed experts, plus a 202.8\,GB \texttt{ngram\_embedding} table). Standard deployments therefore require \textbf{4$\times$ 48\,GB GPUs (168\,GB VRAM, TP=4) plus 300--350+\,GB host RAM} for full residency (or 256--512\,GB server DRAM for CPU-offload engines). TierMoE-EXL3 reduces GPU requirements by \textbf{75\% (4$\times \to$ 1$\times$)} and host RAM by \textbf{$\sim$10$\times$ (350\,GB $\to$ 35.2\,GiB MaxRSS)} while upgrading to the higher-precision 2.25\,bpw checkpoint.
+
+Existing local MoE runtimes follow two dominant regimes that break down under tight host RAM budgets (20--40\,GB):
+\begin{itemize}
+    \item \textbf{Full-DRAM / CPU Offload} (e.g., \texttt{llama.cpp}, KTransformers): Achieves interactive speeds by pinning all cold experts in 256--512\,GB of multi-channel server DRAM, which is unavailable on commodity single-GPU workstations.
+    \item \textbf{OS-Managed Disk Offload (\texttt{mmap} / Pageable L2)}: Suffers continuous Linux Page Cache thrashing, hidden pageable-to-pinned CUDA driver double copies, and total working-set eviction during long-context Prefill sweeps.
+\end{itemize}
+
+We show that a single 48\,GB GPU with only 20--40\,GB of host RAM and a local NVMe SSD can sustain 19--24\,tok/s on a 748B MoE model without sacrificing mathematical reasoning fidelity. The core architectural insight is that once a $\sim$35.5--36.5\,GB VRAM hot pool captures 89--90\% of decode routing activations, an \emph{exclusive}, page-locked 30\,GB L2 victim cache captures 64.5--70.0\% of all remaining VRAM misses (raising combined GPU+RAM hit rate to 96.2--97.8\%), leaving only $\sim$3\% of accesses to touch NVMe---which we service at near-line-rate via 4KB-aligned \texttt{O\_DIRECT} reads straight into pinned staging memory.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+    \item \textbf{Direct-to-Pinned 4KB-Aligned NVMe Store:} Offline VRAM-layout expert packing with single-\texttt{preadv} \texttt{O\_DIRECT} reads into 4KB-aligned CUDA pinned memory, increasing NVMe read throughput from 2.75--4.90\,GB/s to 5.20--6.26\,GB/s (1.83\,ms/expert) with zero page cache pollution and bit-exact verification (32/32).
+    \item \textbf{Pure-Pinned Exclusive Victim-Cache L2 ($\text{VRAM} \cap \text{L2} = \emptyset$):} Zero-duplication host memory tier fed asynchronously via a dedicated \texttt{demote\_stream} and CUDA Event ring, cutting MaxRSS by 3.37$\times$ while beating a 112\,GB pageable-L2 baseline by +20\%.
+    \item \textbf{Phase-Aware Tier Control:} Joint W-LFU VRAM replacement, \textbf{Prefill Scan-Bypass} (126.0\,tok/s lossless Prefill at 500K context), and Multi-Token Prediction (MTP6) speculative I/O amortization.
+    \item \textbf{Storage-Aware NVMe-Only Tail Pruning \& Negative Results:} Opt-in Track~B ($\tau=0.15$) cutting NVMe read volume by 37.6\% (+22.5\% decode speed, 30/30 MATH-500), plus root-cause analyses of blind lookahead ($-23.6\%$) and VRAM allocator fragmentation ($-60.2\%$).
+\end{enumerate}
+
+\section{Workload Characterization}
+\paragraph{Model Anatomy.}
+DeepSeek-V4.1-Flash-1017 EXL3 2.25\,bpw contains $L=40$ MoE layers with $E=384$ routed experts per layer ($15{,}360$ experts total). Layers 0--5 average 11.10\,MB/expert; layers 6--39 average 8.89\,MB/expert (overall mean 9.50\,MB/expert, packed total 145.93\,GB). Dense layers, attention, Q4 KV cache, and the MTP draft head reside permanently in VRAM ($\sim$10.5--11.5\,GB), leaving 33.0--36.5\,GB for the dynamic expert pool ($\sim$84--85 hot decode slots/layer, or 22\% of all experts).
+
+\paragraph{Routing Locality \& Exclusivity.}
+Across 3,072 traced tokens (1,124 decode steps/layer), an 85-slot/layer VRAM pool captures 88.5--90.1\% of decode activations. An \emph{inclusive} 30\,GB L2 duplicates these exact hot experts, whereas an \emph{exclusive} 30\,GB victim cache adds $\sim$84 distinct experts/layer, expanding total in-memory coverage to 44\% of experts and absorbing 64.5--70.0\% of VRAM misses.
+
+\paragraph{Cross-Layer Cold-Miss Predictability.}
+Evaluating layer $l \to l+1$ router predictability reveals that while aggregate top-$k$ recall is 73.1--73.6\%, \emph{cold-miss recall} (predicting experts absent from both VRAM and L2) is only \textbf{52.8\%} (using previous layer inputs) to \textbf{59.0\%} (using previous layer outputs). Nearly half of blind NVMe prefetches are wasted I/O that contend directly with synchronous demand reads.
+
+\section{TierMoE-EXL3 System Design}
+
+\subsection{4KB-Aligned Direct-to-Pinned NVMe Store}
+Raw EXL3 safetensors scatter an expert's quantized sub-tensors across unaligned offsets, forcing intermediate copies. Our offline packer serializes every $(l, e)$ expert in exact GPU VRAM-slab byte order with 4KB alignment:
+\begin{equation}
+    \text{offset}(l, e) = \text{base}_l + e \cdot \left\lceil \frac{B_l}{4096} \right\rceil \cdot 4096,
+\end{equation}
+where $B_l$ is the packed expert byte size in layer $l$. At runtime, a 178\,MB double-buffered, 4KB-aligned CUDA page-locked Demand Staging pool serves cold misses via an 8-thread worker pool executing one \texttt{os.preadv()} over an \texttt{O\_DIRECT} descriptor directly into pinned RAM. Upon completion, \texttt{copy\_stream} launches asynchronous PCIe H2D DMA from the same pinned address into a GDDR6X bounce slot---zero page cache, zero extra CPU copy.
+
+\subsection{Pure-Pinned Exclusive Victim-Cache L2}
+Host RAM (20--40\,GB) is allocated as contiguous 4KB-aligned \texttt{pin\_memory=True} slabs partitioned across layers with $O(1)$ per-layer LRU tracking. We enforce the strict exclusivity invariant $\text{VRAM}_l \cap \text{L2}_l = \emptyset$:
+\begin{itemize}
+    \item \textbf{L2 Hit $\to$ Promote:} Expert $e$ transfers zero-copy over \texttt{copy\_stream} to VRAM, and its L2 slot is freed immediately.
+    \item \textbf{VRAM Eviction $\to$ Async Demote:} Evicted victim $v$ transfers asynchronously D2H into L2 over a dedicated \texttt{demote\_stream} synchronized via a 32-slot pre-allocated CUDA Event ring, overlapping eviction with downstream compute.
+    \item \textbf{Deterministic Unpinning:} Signal handlers (\texttt{SIGTERM}/\texttt{SIGINT}) invoke \texttt{engine.close()} to release all pinned host slabs cleanly in $<2$\,s.
+\end{itemize}
+
+\subsection{W-LFU Replacement, Prefill Scan-Bypass, and MTP Amortization}
+During Decode, VRAM eviction follows Windowed-LFU (W-LFU) to preserve recurrent routing attractors while adapting to topic shifts. During Prefill, long prompts scan nearly all 384 experts uniformly; \textbf{Prefill Scan-Bypass} routes non-resident prefill experts through $2\times 16$ double-buffered GDDR6X ping-pong bounce slots without promoting them into L1 or inserting them into L2, preserving decode hot sets across 500K-token prompts.
+
+With ExLlamaV3's Multi-Token Prediction (MTP) draft head verifying $K$ draft tokens in one forward pass ($\text{bsz}=K+1$), each cold expert loaded from L2 or NVMe amortizes over $1+\alpha K$ accepted tokens ($\alpha \approx 0.72\text{--}0.78$), turning speculative decoding into an effective storage bandwidth multiplier.
+
+\subsection{Optional Track-B NVMe-Only Tail Pruning}
+Strictly disabled by default ($\tau=0.0$, bit-exact lossless), Track~B skips routed assignment $(l, i, e)$ with normalized router weight $w_{i,e}$ \emph{if and only if}:
+\begin{equation}
+    \underbrace{e \notin (\text{L1}_l \cup \text{L2}_l)}_{\text{NVMe cold miss only}}
+    \;\wedge\;
+    \underbrace{6 \le l < L - 5}_{\text{protected ends}}
+    \;\wedge\;
+    \underbrace{w_{i,e} < \tau}_{\text{tail weight}}
+    \;\wedge\;
+    \underbrace{|\mathcal{A}_{l,i} \setminus \{e\}| \ge 4}_{\text{min active floor}}.
+\end{equation}
+VRAM and L2 hits are never skipped. At $\tau=0.15$, only 2.66\% of total assignments are skipped while eliminating 37.6\% of NVMe read traffic.
+
+\section{Experimental Evaluation}
+
+\paragraph{Setup.}
+All experiments run on a single 48\,GB modded NVIDIA RTX~4090 (51.53\,GB usable VRAM, PCIe 4.0 x16), 20--40\,GB host pinned L2 budgets, and a local PCIe NVMe SSD running DeepSeek-V4.1-Flash-1017 EXL3 2.25\,bpw with Q4 KV cache and MTP draft head. We compare against earlier Hybrid-L2 baselines (pinned hot + large pageable cold L2) at 1.68\,bpw (86\,GB RAM) and 2.25\,bpw (112\,GB RAM).
+
+\subsection{NVMe \texttt{O\_DIRECT} Micro-Benchmark}
+Repacking experts into 4KB-aligned \texttt{experts\_packed\_4k.bin} raises 1-thread NVMe throughput from 2.75--2.83\,GB/s (safetensors \texttt{O\_DIRECT} + NumPy scatter, 3.30--3.40\,ms/expert) to \textbf{4.70--5.20\,GB/s} (1.83--2.02\,ms/expert), and 8-thread throughput from 4.60--4.90\,GB/s to \textbf{6.22--6.26\,GB/s}, passing 32/32 bit-exact checks.
+
+\subsection{Host RAM Scaling (20\,GB / 30\,GB / 40\,GB)}
+Table~\ref{tab:ram_scaling} shows the 12-question MATH-500 Lv4--5 sweep (35.0\,GB VRAM expert pool, MTP3). Increasing host L2 from 20\,GB to 30\,GB yields the steepest knee (+18.5\% lossless decode speed, +17.3\,pp L2 miss-capture); 40\,GB adds another +4.0\% lossless (+6.8\% Track~B).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Host RAM scaling on 1$\times$ 48\,GB RTX~4090 (v5.1, 35.0\,GB VRAM pool, MTP3, 12Q MATH-500 Lv4--5).}
+\label{tab:ram_scaling}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Host L2 & MaxRSS & Peak VRAM & 32K Prefill & Track A ($\tau=0$) & Track B ($\tau=0.15$) & L2 Capture \\
+\midrule
+20\,GB & 25.43\,GiB & 47.13\,GB & 162.3\,tok/s & 15.54\,tok/s (12/12) & 20.56\,tok/s (12/12, 3.17\%) & 47.2\% \\
+\textbf{30\,GB} & \textbf{35.43\,GiB} & \textbf{47.11\,GB} & \textbf{164.0\,tok/s} & \textbf{18.41\,tok/s (12/12)} & \textbf{22.11\,tok/s (12/12, 2.74\%)} & \textbf{64.5\%} \\
+40\,GB & 46.21\,GiB & 47.11\,GB & 167.9\,tok/s & 19.15\,tok/s (12/12) & 23.62\,tok/s (12/12, 2.18\%) & 68.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Before vs.\ After and Problem-Solving Accuracy}
+Table~\ref{tab:math30} compares TierMoE at 30\,GB RAM against unmodified vanilla ExLlamaV3 (4.58--6.29\,tok/s NoMTP, 5.62--7.44\,tok/s MTP3 on 1.68\,bpw), an early lossless VRAM-LRU baseline evaluated on a 120-question hard benchmark (83/120 = 69.2\%: MMLU-Pro 40/60, MATH-500 21/30, HumanEval 22/30, PPL 2.4326, 100.0\% top-1 agreement at 6.33\,tok/s), and large-RAM Hybrid-L2 baselines across all 30 competition math problems (12 Lv4 + 18 Lv5, \texttt{chat} max 4096 vs.\ \texttt{think} max 6144). Even on the 34\% larger 2.25\,bpw checkpoint, TierMoE Track~A runs \textbf{2.6$\times$--3.4$\times$ faster} than unmodified vanilla ExLlamaV3, cuts MaxRSS by \textbf{3.37$\times$} (35.24 vs.\ 118.87\,GiB) while running \textbf{+20.0\% faster} losslessly than the 112\,GB Hybrid-L2 baseline (18.16 vs.\ 15.14\,tok/s), and achieves 30/30 on MATH-500 Lv4--5 plus 16/16 (100.0\%) on 4K multi-hop CoT reasoning. Track~B ($\tau=0.15$) reaches 21.65\,tok/s (23.64\,tok/s with MTP6) with 30/30 and 0 truncations.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Before vs.\ after speed and full problem-solving accuracy (1$\times$ 48\,GB RTX~4090; 30Q MATH-500 Lv4--5 + 120Q hard reference).}
+\label{tab:math30}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+System \& Mode & Quant & RAM (MaxRSS) & VRAM & Accuracy / Score & Trunc & Sustained & Skip \\
+\midrule
+Vanilla ExLlamaV3 (NoMTP, NVMe) & 1.68\,bpw & 7.2\,GiB & 37.30\,GB & --- (unmodified baseline) & --- & 4.58--6.29\,tok/s & 0.00\% \\
+Vanilla ExLlamaV3 (MTP3, NVMe) & 1.68\,bpw & 7.3\,GiB & 41.48\,GB & --- (unmodified MTP) & --- & 5.62--7.44\,tok/s & 0.00\% \\
+Lossless VRAM-LRU (120Q Hard) & 1.68\,bpw & 10.4\,GiB & 45.98\,GB & 83/120 (69.2\%) & --- & 6.33\,tok/s & 0.00\% \\
+Hybrid-L2 Baseline (\texttt{chat}, 30Q) & 1.68\,bpw & 86\,GB (92.5\,GiB) & 47.46\,GB & 26/30 (86.7\%, 12/14) & 4 & 22.27\,tok/s & 0.00\% \\
+Hybrid-L2 Baseline (\texttt{think}, 30Q) & 1.68\,bpw & 86\,GB (92.6\,GiB) & 47.46\,GB & 27/30 (90.0\%, 12/15) & 3 & 19.85\,tok/s & 0.00\% \\
+Hybrid-L2 Baseline (\texttt{chat}, 30Q) & 2.25\,bpw & 112\,GB (118.8\,GiB) & 46.41\,GB & 26/30 (86.7\%, 11/15) & 2 & 14.82\,tok/s & 0.00\% \\
+Hybrid-L2 Baseline (\texttt{think}, 30Q) & 2.25\,bpw & 112\,GB (118.9\,GiB) & 46.42\,GB & 28/30 (93.3\%, 12/16) & 1 & 15.14\,tok/s & 0.00\% \\
+\textbf{TierMoE Track A (\texttt{think}, 30Q)} & \textbf{2.25\,bpw} & \textbf{30\,GB (35.2\,GiB)} & \textbf{46.59\,GB} & \textbf{30/30 (100\%, 12/18)} & 1 & \textbf{18.16\,tok/s} & \textbf{0.00\%} \\
+\textbf{TierMoE Track B ($\tau=0.15$, 30Q)} & \textbf{2.25\,bpw} & \textbf{30\,GB (35.3\,GiB)} & \textbf{46.59\,GB} & \textbf{30/30 (100\%, 12/18)} & \textbf{0} & \textbf{21.65\,tok/s} & \textbf{2.71\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{MTP Speculative Sweep and Stage-Level Profiling}
+Table~\ref{tab:mtp} reports the v5.4 MTP sweep on 30\,GB RAM (36.5\,GB VRAM expert pool, 48.07\,GB peak VRAM, 6Q Lv5). Enabling dynamic MTP6 pushes lossless decode to \textbf{19.30\,tok/s} (25.68\,tok/s peak static MTP6) and Track~B ($\tau=0.15$) to \textbf{23.64\,tok/s} (\textbf{30.73\,tok/s} peak). Pushing further to $\tau=0.18$ yields diminishing returns (+0.18\,tok/s for +56\% more skips).
+
+Stage profiling of \texttt{trackA\_mtp6\_dyn} shows offload time dominated by \texttt{fetch} (134.35\,s, \textbf{68.3\%}) and \texttt{promote} (38.02\,s, 19.3\%), with \texttt{cold\_exec} (14.66\,s, 7.5\%), \texttt{dma} launch (9.07\,s, 4.6\%), and \texttt{sel\_sync} (0.61\,s, 0.3\%) remaining minor. Enabling $\tau=0.15$ slashes \texttt{fetch} by \textbf{$-45.6\%$} (73.08\,s) and NVMe volume by \textbf{$-37.6\%$} (853.3 $\to$ 532.2\,GB).
+
+\begin{table}[t]
+\centering
+\small
+\caption{v5.4 MTP speculative sweep (30\,GB RAM, 36.5\,GB VRAM pool, 35.2\,GiB MaxRSS, 48.07\,GB peak VRAM).}
+\label{tab:mtp}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+Config & $\tau$ & $K$ & Dyn & Score & Sustained & Peak & Accept & Skip & NVMe Read \\
+\midrule
+\texttt{trackA\_mtp3} & 0.00 & 3 & No & 6/6 & 18.18\,tok/s & 21.65 & 77.79\% & 0.00\% & 691.5\,GB \\
+\texttt{trackA\_mtp4} & 0.00 & 4 & No & 6/6 & 19.07\,tok/s & 25.57 & 76.19\% & 0.00\% & 717.0\,GB \\
+\texttt{trackA\_mtp6} & 0.00 & 6 & No & 6/6 & 19.05\,tok/s & 25.68 & 73.97\% & 0.00\% & 718.6\,GB \\
+\textbf{\texttt{trackA\_mtp6\_dyn}} & \textbf{0.00} & \textbf{6} & \textbf{Yes} & \textbf{6/6} & \textbf{19.30\,tok/s} & \textbf{24.11} & \textbf{72.13\%} & \textbf{0.00\%} & \textbf{853.3\,GB} \\
+\texttt{trackB\_tau0.15\_mtp3} & 0.15 & 3 & No & 6/6 & 21.74\,tok/s & 26.21 & 74.86\% & 2.57\% & 548.2\,GB \\
+\textbf{\texttt{trackB\_tau0.15\_mtp6\_dyn}} & \textbf{0.15} & \textbf{6} & \textbf{Yes} & \textbf{6/6} & \textbf{23.64\,tok/s} & \textbf{30.73} & \textbf{72.81\%} & \textbf{2.66\%} & \textbf{532.2\,GB} \\
+\texttt{trackB\_tau0.18\_mtp6\_dyn} & 0.18 & 6 & Yes & 6/6 & 23.82\,tok/s & 28.88 & 73.14\% & 4.15\% & 453.3\,GB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Long-Context Scaling (4K--1M), KV Attribution, and Live Serving Trace}
+Under strictly lossless 2.25\,bpw (30\,GB RAM, Q4 KV, Prefill Scan-Bypass), Prefill scales from 110.3\,tok/s (4K, 16/16 multi-hop CoT) to 146.1\,tok/s (8K), 164.0\,tok/s (32K; 167.9\,tok/s at 40\,GB RAM), and \textbf{126.0\,tok/s at 500,039 tokens} (\textbf{3.5$\times$ faster} than the 36.0\,tok/s, 92.8\,GiB pre-Scan-Bypass baseline) with 11.67\,tok/s Decode (17.02\,tok/s under Track~B $\tau=0.15$) within 46.00\,GB VRAM and 35.82\,GiB MaxRSS, cleanly streaming 20.18\,TB of expert weights while matching the baseline's 9/16 (56.2\%) multi-hop score.
+
+Across extreme single-GPU 1.68\,bpw evaluations up to \textbf{1,000,000 (1M) tokens}: (i) multi-needle exact retrieval achieves \textbf{3/3 (100.0\%)} across all depths at 100K, 250K, 500K, and 1M tokens (290.2\,tok/s prefill, 24.30\,tok/s decode, 49.43\,GB VRAM, 7.17\,GiB MaxRSS at 1M); (ii) controlled 500K attribution confirms \textbf{Q4 KV equals FP16 KV identically} (both 7/16 = 43.8\% under \texttt{fast+CoT}), whereas aggressive 16\% cold skipping loses 12.5\,pp vs.\ 0\% skip (7/16 vs.\ 9/16); (iii) 1M multi-hop CoT retains 7/16 (43.8\%, 49.44\,GB VRAM); and (iv) real-world LongBench~v2 (68.6K--174.6K tokens, 8 documents) scores 3/8 (37.5\%) at 140.1\,tok/s average prefill. In a live 33-request OpenAI API trace (40\,GB RAM, 128K Q4 KV, 36,390 generated tokens, 0\% skip), the server sustains \textbf{16.12--17.41\,tok/s} during 13K-prompt $\times$ 8K-output generations (6.53--7.28\,s TTFT with KV prefix reuse) and \textbf{18.50--26.71\,tok/s} (34.89\,tok/s peak) on short-context queries at 88.81\% VRAM hit rate and $\sim$97\% combined VRAM+L2 hit rate.
+
+\section{Negative Results and Engineering Lessons}
+\begin{itemize}
+    \item \textbf{Blind Layer $L \to L+1$ Lookahead ($-23.6\%$):} Speculative next-layer NVMe prefetch degrades decode from 10.47 to 8.00\,tok/s (VRAM hit 75.8\% $\to$ 70.75\%) because 52.8--59.0\% cold-miss recall inflates NVMe reads by +76\% and starves demand fetches.
+    \item \textbf{VRAM Over-Allocation ($-60.2\%$):} Raising the expert pool to 38.0\,GB (49.64\,GB peak on a 51.53\,GB GPU) with pure LRU collapses decode from 19.30 to 7.68\,tok/s due to PyTorch CUDA caching allocator defragmentation pauses. Preserving 3.5--4.5\,GB headroom eliminates stalls.
+    \item \textbf{Pageable L2 Double-Copy Overhead:} A 112\,GB pageable+pinned L2 baseline runs slower (15.14\,tok/s) than 30\,GB Pure-Pinned Exclusive L2 (18.16--19.30\,tok/s) because zero-copy DMA determinism dominates raw pageable capacity.
+\end{itemize}
+
+\section{Limitations and Future Work}
+Our headline 19--24\,tok/s throughput assumes $\sim$35.5--36.5\,GB of VRAM for the expert hot pool (48\,GB GPU) and single-stream serving ($\text{batch\_size}=1$). On 24\,GB GPUs, fewer VRAM slots shift more traffic to L2/NVMe; adaptive per-layer slot allocation and multi-tenant continuous batching with cross-request expert coalescing remain key directions for future work, alongside \texttt{io\_uring} and GPUDirect Storage integration.
+
+\section{Conclusion}
+TierMoE-EXL3 demonstrates that interactive, strictly lossless inference on a 748B MoE model is practical on a single 48\,GB GPU with just 30\,GB of host RAM. Through 4KB-aligned \texttt{O\_DIRECT} direct-to-pinned NVMe storage, Pure-Pinned Exclusive Victim Caching, W-LFU with Prefill Scan-Bypass, and MTP6 speculative amortization, TierMoE-EXL3 achieves 19.30\,tok/s lossless (23.64\,tok/s with 2.66\% NVMe-only tail skip), 30/30 on MATH-500 Lv4--5, and 126.0\,tok/s lossless Prefill at 500K context.
+
+\end{document}
